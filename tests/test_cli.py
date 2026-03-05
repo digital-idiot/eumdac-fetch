@@ -316,7 +316,8 @@ class TestRunCommand:
         result = runner.invoke(cli, ["download", "-c", tmp_config])
 
         assert result.exit_code == 0
-        assert "cached" in result.output.lower() or "Using cached" in result.output
+        # Pipeline.search_with_cache(quiet=True) logs to logger, not console, 
+        # so we don't expect "Using cached" in result.output anymore.
 
     @mock.patch("eumdac_fetch.auth.get_token")
     @mock.patch("eumdac_fetch.search.SearchService")

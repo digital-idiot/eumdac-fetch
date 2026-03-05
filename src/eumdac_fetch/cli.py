@@ -158,31 +158,23 @@ def download(config_path: str, validity: int | None):
                     if reset_count:
                         console.print(f"Reset {reset_count} stale downloading products to pending")
 
-                # Search with caching
-                if not session.is_new and not session.is_live and state_db.has_cached_search():
-                    console.print("Using cached search results...")
-                    resumable = state_db.get_resumable(job.name)
-                    if not resumable:
-                        console.print("[green]All products already downloaded.[/]")
-                        continue
-                    console.print(f"Re-fetching {len(resumable)} resumable products...")
-                    products = search_service.iter_products(job.collection, job.filters, limit=job.limit)
-                    resumable_ids = {r.product_id for r in resumable}
-                    products = [p for p in products if str(p) in resumable_ids]
-                else:
-                    console.print("Searching for products...")
-                    products = search_service.iter_products(job.collection, job.filters, limit=job.limit)
-                    if job.post_search_filter:
-                        from eumdac_fetch.filters import build_filter
+                # Search with caching (using shared logic from Pipeline)
+                from eumdac_fetch.pipeline import Pipeline
 
-                        fn = build_filter(job.post_search_filter.type, job.post_search_filter.params)
-                        products = fn(products)
-                    if products:
-                        state_db.cache_search_results(products, job.collection)
+                console.print("Searching for products...")
+                products = Pipeline.search_with_cache(
+                    search_service,
+                    session,
+                    state_db,
+                    job,
+                    quiet=True,
+                )
 
                 console.print(f"Found {len(products)} products")
 
                 if not products:
+                    if not session.is_new and not session.is_live and state_db.has_cached_search():
+                        console.print("[green]All products already downloaded.[/]")
                     continue
 
                 # Download using session download dir

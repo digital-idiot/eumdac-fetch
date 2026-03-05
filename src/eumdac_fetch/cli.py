@@ -231,6 +231,12 @@ def download(config_path: str, validity: int | None):
     help="Remote post-processor callable as 'module:function'. Implies no download.",
 )
 @click.option(
+    "--memory-processor",
+    "memory_processor_path",
+    default=None,
+    help="In-memory post-processor callable as 'module:function'. Downloads to RAM.",
+)
+@click.option(
     "--download/--no-download",
     "force_download",
     default=None,
@@ -241,6 +247,7 @@ def run(
     config_path: str,
     post_processor_path: str | None,
     remote_processor_path: str | None,
+    memory_processor_path: str | None,
     force_download: bool | None,
     validity: int | None,
 ):
@@ -282,6 +289,17 @@ def run(
             module = importlib.import_module(module_path)
             remote_post_processor = getattr(module, func_name)
 
+        memory_post_processor = None
+        if memory_processor_path:
+            module_path, _, func_name = memory_processor_path.partition(":")
+            if not func_name:
+                click.echo(
+                    f"Error: --memory-processor must be 'module:function', got '{memory_processor_path}'", err=True
+                )
+                sys.exit(1)
+            module = importlib.import_module(module_path)
+            memory_post_processor = getattr(module, func_name)
+
         if force_download is not None:
             for job in app_config.jobs:
                 job.download.enabled = force_download
@@ -291,6 +309,7 @@ def run(
             config=app_config,
             post_processor=post_processor,
             remote_post_processor=remote_post_processor,
+            memory_post_processor=memory_post_processor,
         )
         console.print("[bold]Starting pipeline...[/]")
         asyncio.run(pipeline.run())

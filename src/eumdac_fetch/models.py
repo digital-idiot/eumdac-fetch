@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from eumdac_fetch.dataset import RemoteDataset
+    from eumdac_fetch.dataset import MemoryDataset, RemoteDataset
 
 # Post-processor hook: receives (download_path, product_id)
 PostProcessorFn = Callable[[Path, str], None]
@@ -19,6 +19,9 @@ PostProcessorFn = Callable[[Path, str], None]
 # "RemoteDataset" is a forward reference — the import lives under TYPE_CHECKING
 # to avoid the circular import eumdac_fetch.models → eumdac_fetch.dataset → …
 RemotePostProcessorFn = Callable[["RemoteDataset", str], None]
+
+# Memory post-processor hook: receives (MemoryDataset, product_id)
+MemoryPostProcessorFn = Callable[["MemoryDataset", str], None]
 
 
 class ProductStatus(enum.Enum):
@@ -113,7 +116,7 @@ class PostProcessConfig:
     """Post-processing configuration for a job."""
 
     enabled: bool = False
-    mode: str = "local"
+    mode: str = "local"  # 'local', 'remote', or 'memory'
     output_dir: Path = field(default_factory=lambda: Path("./output"))
 
 
@@ -136,6 +139,7 @@ class JobConfig:
     post_process: PostProcessConfig = field(default_factory=PostProcessConfig)
     post_search_filter: PostSearchFilterConfig | None = None
     limit: int | None = None
+    queue_size: int = 2
 
 
 @dataclass

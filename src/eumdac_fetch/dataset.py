@@ -12,6 +12,10 @@ RemoteDataset
     token refreshes are coordinated across all concurrent reads.  Typically
     built from all ``.nc`` entries of a single EUMDAC product.
 
+MemoryDataset
+    A collection of in-memory file-like objects (``io.BytesIO``).  Allows
+    processing downloaded data without writing to disk.
+
 Typical usage::
 
     from eumdac_fetch.dataset import RemoteData, RemoteDataset
@@ -182,6 +186,56 @@ class RemoteDataset:
 
     def __repr__(self) -> str:
         return f"RemoteDataset({self.entries!r})"
+
+
+# ---------------------------------------------------------------------------
+# MemoryDataset — in-memory entries
+# ---------------------------------------------------------------------------
+
+
+class MemoryDataset:
+    """A collection of in-memory file-like objects (io.BytesIO).
+
+    Allows processing downloaded data without writing to disk.  Buffers are
+    closed and memory is released when the dataset is closed.
+
+    Parameters
+    ----------
+    entries:
+        Mapping of ``{entry_name: BytesIO}`` pairs.
+    """
+
+    def __init__(self, entries: dict[str, Any]) -> None:
+        self._entries = entries
+
+    def __getitem__(self, name: str) -> Any:
+        # Seek to start before returning, just in case
+        buf = self._entries[name]
+        buf.seek(0)
+        return buf
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._entries)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def __contains__(self, name: object) -> bool:
+        return name in self._entries
+
+    @property
+    def entries(self) -> list[str]:
+        """Names of all available entries."""
+        return list(self._entries.keys())
+
+    def close(self) -> None:
+        """Close all buffers and release memory."""
+        for buf in self._entries.values():
+            buf.close()
+        self._entries.clear()
+
+    def __repr__(self) -> str:
+        return f"MemoryDataset({self.entries!r})"
 
 
 # ---------------------------------------------------------------------------

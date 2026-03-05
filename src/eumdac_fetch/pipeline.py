@@ -4,16 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import io
 import logging
 import signal
 from pathlib import Path
 
 import eumdac
 
-from eumdac_fetch.dataset import build_remote_dataset
+from eumdac_fetch.dataset import MemoryDataset, build_remote_dataset
 from eumdac_fetch.downloader import DownloadService
 from eumdac_fetch.logging_config import add_session_log_handler
-from eumdac_fetch.models import AppConfig, PostProcessorFn, ProductRecord, ProductStatus, RemotePostProcessorFn
+from eumdac_fetch.models import (
+    AppConfig,
+    MemoryPostProcessorFn,
+    PostProcessorFn,
+    ProductRecord,
+    ProductStatus,
+    RemotePostProcessorFn,
+)
 from eumdac_fetch.search import SearchService
 from eumdac_fetch.session import Session
 from eumdac_fetch.state import StateDB
@@ -32,11 +40,13 @@ class Pipeline:
         config: AppConfig,
         post_processor: PostProcessorFn | None = None,
         remote_post_processor: RemotePostProcessorFn | None = None,
+        memory_post_processor: MemoryPostProcessorFn | None = None,
     ):
         self.token = token
         self.config = config
         self.post_processor = post_processor
         self.remote_post_processor = remote_post_processor
+        self.memory_post_processor = memory_post_processor
         self._shutdown = asyncio.Event()
 
     async def run(self) -> None:
@@ -94,8 +104,12 @@ class Pipeline:
                     continue
 
                 is_remote = job.post_process.mode == "remote" and self.remote_post_processor is not None
+                is_memory = job.post_process.mode == "memory" and self.memory_post_processor is not None
+
                 if is_remote:
                     await self._run_remote(products, job, state_db, session)
+                elif is_memory:
+                    await self._run_memory(products, job, state_db, session)
                 elif job.post_process.enabled and self.post_processor and job.download.enabled:
                     session.download_dir.mkdir(parents=True, exist_ok=True)
                     await self._run_with_post_processing(products, job, state_db, session)
@@ -209,7 +223,7 @@ class Pipeline:
         session: Session,
     ) -> None:
         """Run download -> post-process pipeline with async queues."""
-        process_queue: asyncio.Queue = asyncio.Queue()
+        process_queue: asyncio.Queue = asyncio.Queue(maxsize=job.queue_size)
 
         download_service = DownloadService(
             state_db=state_db,
@@ -307,7 +321,7 @@ class Pipeline:
 
     async def _run_remote(self, products: list, job, state_db: StateDB, _session: Session) -> None:
         """Run remote post-processing pipeline without downloading files."""
-        process_queue: asyncio.Queue = asyncio.Queue()
+        process_queue: asyncio.Queue = asyncio.Queue(maxsize=job.queue_size)
 
         producer = asyncio.create_task(self._remote_producer(products, job, state_db, process_queue))
         consumer = asyncio.create_task(self._remote_consumer(state_db, job.name, process_queue))
@@ -374,6 +388,128 @@ class Pipeline:
                 (dataset, product_id),
                 "Remote processing",
             )
+
+    async def _run_memory(self, products: list, job, state_db: StateDB, _session: Session) -> None:
+        """Run in-memory post-processing pipeline."""
+        process_queue: asyncio.Queue = asyncio.Queue(maxsize=job.queue_size)
+
+        producer = asyncio.create_task(self._memory_producer(products, job, state_db, process_queue))
+        consumer = asyncio.create_task(self._memory_consumer(state_db, job.name, process_queue))
+
+        await asyncio.gather(producer, consumer)
+
+    async def _memory_producer(
+        self,
+        products: list,
+        job,
+        state_db: StateDB,
+        process_queue: asyncio.Queue,
+    ) -> None:
+        """Download product entries to BytesIO and push to queue."""
+        try:
+            for product in products:
+                if self._shutdown.is_set():
+                    break
+                product_id = str(product)
+
+                existing = state_db.get(product_id, job.name)
+                if existing and existing.status in (ProductStatus.PROCESSED, ProductStatus.VERIFIED):
+                    continue
+
+                if existing is None:
+                    state_db.upsert(
+                        ProductRecord(
+                            product_id=product_id,
+                            job_name=job.name,
+                            collection=job.collection,
+                            status=ProductStatus.PENDING,
+                        )
+                    )
+
+                state_db.update_status(product_id, job.name, ProductStatus.DOWNLOADING)
+                logger.info("Downloading to memory: %s", product_id)
+
+                # Download selected entries to BytesIO
+                try:
+                    all_entries = product.entries
+                    import fnmatch
+
+                    matching = [
+                        e
+                        for e in all_entries
+                        if any(
+                            fnmatch.fnmatch(e.split("/")[-1], pat) or fnmatch.fnmatch(e, pat)
+                            for pat in (job.download.entries or ["*"])
+                        )
+                    ]
+
+                    if not matching:
+                        logger.warning("No entries matched for %s", product_id)
+                        state_db.update_status(
+                            product_id, job.name, ProductStatus.FAILED, error_message="No matching entries"
+                        )
+                        continue
+
+                    buffers = {}
+                    for entry_name in matching:
+                        buf = io.BytesIO()
+
+                        # Use a thread for the blocking read
+                        def _fetch(e_name=entry_name, b=buf):
+                            with product.open(entry=e_name) as stream:
+                                import shutil
+
+                                shutil.copyfileobj(stream, b)
+                            b.seek(0)
+
+                        await asyncio.to_thread(_fetch)
+                        buffers[entry_name] = buf
+
+                    dataset = MemoryDataset(buffers)
+                    await process_queue.put((dataset, product_id))
+
+                except Exception as e:
+                    logger.error("Failed memory download for %s: %s", product_id, e)
+                    state_db.update_status(product_id, job.name, ProductStatus.FAILED, error_message=str(e))
+                    continue
+
+        finally:
+            await process_queue.put(SENTINEL)
+
+    async def _memory_consumer(
+        self,
+        state_db: StateDB,
+        job_name: str,
+        process_queue: asyncio.Queue,
+    ) -> None:
+        """Consume MemoryDatasets and call memory_post_processor."""
+        while True:
+            if self._shutdown.is_set():
+                break
+
+            item = await process_queue.get()
+            if item is SENTINEL:
+                break
+
+            dataset, product_id = item
+            try:
+                logger.info("Memory processing product: %s", product_id)
+                state_db.update_status(product_id, job_name, ProductStatus.PROCESSING)
+                # Call processor in thread
+                await asyncio.to_thread(self.memory_post_processor, dataset, product_id)
+                state_db.update_status(product_id, job_name, ProductStatus.PROCESSED)
+            except Exception as e:
+                logger.error("Memory processing failed for %s: %s", product_id, e)
+                state_db.update_status(
+                    product_id,
+                    job_name,
+                    ProductStatus.FAILED,
+                    error_message=f"Memory processing failed: {e}",
+                )
+            finally:
+                # CRITICAL: Always close buffers to free memory
+                dataset.close()
+                process_queue.task_done()
 
     def _handle_signal(self) -> None:
         """Handle shutdown signal."""

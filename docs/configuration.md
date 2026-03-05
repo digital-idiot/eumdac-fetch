@@ -44,13 +44,15 @@ Credentials are **not stored in the config file**. Including a `credentials:` ke
 
 eumdac-fetch discovers credentials automatically at startup in this priority order:
 
-| Priority | Source                  | Variables                                              |
-|----------|-------------------------|--------------------------------------------------------|
-| 1        | Environment variables   | `EUMDAC_KEY`, `EUMDAC_SECRET`, `EUMDAC_TOKEN_VALIDITY` |
-| 2        | `.env` file             | Same variable names, `KEY=value` format                |
-| 3        | `~/.eumdac/credentials` | Single line: `key,secret` (key/secret only)            |
+| Priority | Source                  | Variables                                                                                              |
+|----------|-------------------------|--------------------------------------------------------------------------------------------------------|
+| 1        | Environment variables   | `EUMDAC_KEY`, `EUMDAC_SECRET`, `EUMDAC_TOKEN_VALIDITY`, `EUMDAC_MAX_PARALLEL_SEARCH`, `EUMDAC_QUEUE_SIZE` |
+| 2        | `.env` file             | Same variable names, `KEY=value` format                                                                |
+| 3        | `~/.eumdac/credentials` | Single line: `key,secret` (key/secret only)                                                            |
 
-`EUMDAC_TOKEN_VALIDITY` controls how long each access token is valid (in seconds, default 86400). It can only be set via env var or `.env` file — the credentials file always contains only the key/secret pair.
+- `EUMDAC_TOKEN_VALIDITY`: controls how long each access token is valid (in seconds, default 86400).
+- `EUMDAC_MAX_PARALLEL_SEARCH`: Max concurrent API calls during parallel date bisection (default 5).
+- `EUMDAC_QUEUE_SIZE`: Global default for the pipeline backpressure queue (default 2).
 
 If no credentials are found, a warning is emitted and commands that require authentication will fail with a clear error.
 
@@ -93,6 +95,7 @@ Each job defines a collection to search and download from.
 | `name`       | string  | `default`    | Job identifier (used in session and state tracking)     |
 | `collection` | string  | **required** | EUMETSAT collection ID (e.g. `EO:EUM:DAT:MSG:HRSEVIRI`) |
 | `limit`      | integer | null         | Max products to download (null = all matching)          |
+| `queue_size` | integer | `2`          | Max products in process queue (backpressure)            |
 
 ### Search Filters
 
@@ -179,14 +182,15 @@ post_search_filter:
 
 ### Post-Processing
 
-| Field        | Type    | Default    | Description                                                                     |
-|--------------|---------|------------|---------------------------------------------------------------------------------|
-| `enabled`    | boolean | `false`    | Enable post-processing in `run` mode                                            |
-| `mode`       | string  | `local`    | Processing mode: `local` (download first) or `remote` (stream without download) |
-| `output_dir` | path    | `./output` | Output directory for processed files                                            |
+| Field        | Type    | Default    | Description                                                                                             |
+|--------------|---------|------------|---------------------------------------------------------------------------------------------------------|
+| `enabled`    | boolean | `false`    | Enable post-processing in `run` mode                                                                    |
+| `mode`       | string  | `local`    | Processing mode: `local` (disk), `remote` (stream), or `memory` (RAM)                                   |
+| `output_dir` | path    | `./output` | Output directory for processed files                                                                    |
 
 - **`local`** (default): download → verify → post-process. Requires `--post-processor`.
 - **`remote`**: stream products directly from EUMETSAT without writing to disk. Requires `--remote-processor`. Overrides `download.enabled`.
+- **`memory`**: download products/entries directly into RAM buffers and process them from memory. Fastest for random access to large strips. Requires `--memory-processor`.
 
 ## Environment Variable Interpolation
 

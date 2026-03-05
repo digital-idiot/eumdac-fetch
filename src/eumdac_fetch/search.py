@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import eumdac
 import requests.exceptions
 
+from eumdac_fetch.env import ENV
 from eumdac_fetch.models import SearchFilters
 
 logger = logging.getLogger("eumdac_fetch")
@@ -211,7 +212,7 @@ class SearchService:
         collection_id: str,
         filters: SearchFilters,
         limit: int | None = None,
-        max_parallel_queries: int = 5,
+        max_parallel_queries: int | None = None,
     ) -> list:
         """Iterate matching products, handling >10k results via parallel date bisection.
 
@@ -223,11 +224,15 @@ class SearchService:
             filters: Search filter parameters.
             limit: Maximum number of products to return. None for all.
             max_parallel_queries: Maximum number of concurrent search/count API calls.
+                Defaults to ENV.max_parallel_search.
 
         Returns:
             List of matching products.
         """
         import asyncio
+
+        if max_parallel_queries is None:
+            max_parallel_queries = ENV.max_parallel_search
 
         semaphore = asyncio.Semaphore(max_parallel_queries)
 

@@ -21,12 +21,21 @@ flowchart LR
     M -- "mode=remote" --> R[RemoteDataset Builder]
     R --> RP[Remote Post-Processor]
 
-    M -- "download.enabled=false" --> SC[Search + Cache Only]
+    M -- "mode=memory" --> MEM[MemoryDataset Builder]
+    MEM --> MP[Memory Post-Processor]
 
-    subgraph Session
-        E
-        G
+    M -- "download.enabled=false" --> SC[Search + Cache Only]
+    ...
+    subgraph "Remote Pipeline"
+        R
+        RP
     end
+
+    subgraph "Memory Pipeline"
+        MEM
+        MP
+    end
+
 
     subgraph "Local Pipeline"
         H
@@ -51,8 +60,9 @@ flowchart LR
 | `auth.py`           | `create_token()` and `get_token()` — lazy process-level token singleton backed by `ENV`       |
 | `env.py`            | Credential discovery singleton: env vars → `.env` → `~/.eumdac/credentials` (key/secret only) |
 | `remote.py`         | `TokenRefreshingHTTPFileSystem`: fsspec HTTP filesystem with auto token refresh               |
-| `dataset.py`        | `RemoteDataset` / `RemoteData`: high-level wrappers for authenticated remote file access      |
-| `search.py`         | Collection info, product search, count, >10k date bisection                                   |
+| `dataset.py`         | `RemoteDataset` / `MemoryDataset`: high-level wrappers for authenticated file access          |
+
+| `search.py`         | Collection info, product search, count, parallel >10k date bisection                          |
 | `session.py`        | Deterministic session IDs, directory lifecycle, live detection                                |
 | `state.py`          | SQLite state database (thread-safe, WAL mode)                                                 |
 | `downloader.py`     | Async parallel downloads with resume, retry, MD5                                              |
@@ -135,6 +145,26 @@ flowchart TB
 2. **Consumer**: A single consumer calls `remote_post_processor(dataset, product_id)` in a thread. Products go PENDING → PROCESSING → PROCESSED/FAILED.
 3. DOWNLOADING/DOWNLOADED/VERIFIED states are never set; `reset_stale_downloads()` is a no-op.
 
+### Memory mode (download to RAM)
+
+```{mermaid}
+flowchart TB
+    subgraph Producer
+        S[Search] --> MD[Download to BytesIO]
+        MD --> Q[Async Queue]
+    end
+
+    subgraph Consumer
+        Q --> MP[Memory Post-Processor]
+        MP --> Done[PROCESSED]
+    end
+```
+
+1. **Producer**: Downloads the requested entries for each product directly into `io.BytesIO` buffers in RAM. This provides the high throughput of a continuous stream while avoiding disk I/O.
+2. **Consumer**: A single consumer receives a `MemoryDataset` (a mapping of entry names to buffers) and calls the memory post-processor in a thread.
+3. **Cleanup**: Crucially, all buffers are automatically closed and memory is released as soon as the processor returns.
+4. **Backpressure**: The queue size (default 2) prevents RAM saturation by limiting how many products are held in memory waiting for the consumer.
+
 ### Search-only mode
 
 When `download.enabled: false` and no remote processor is configured, the pipeline performs search + state-DB registration only. All matched products are cached in the session `search_results` table and registered as `PENDING` in the `products` table. A subsequent run with downloading enabled resumes from the cache.
@@ -173,7 +203,7 @@ with ds["channel_06"] as f:
 
 ## Search with >10k Results
 
-The EUMETSAT API limits results to 10,000 per query. When `total_results` exceeds this, eumdac-fetch automatically bisects the date range:
+The EUMETSAT API limits results to 10,000 per query. When `total_results` exceeds this, eumdac-fetch automatically bisects the date range **in parallel**:
 
 ```{mermaid}
 flowchart TD

@@ -158,6 +158,10 @@ class _Env:
         self.secret: str | None = secret
         self.validity: int = validity
 
+        # Global performance/resource settings from environment
+        self.max_parallel_search: int = int(os.getenv("EUMDAC_MAX_PARALLEL_SEARCH", "5"))
+        self.queue_size: int = int(os.getenv("EUMDAC_QUEUE_SIZE", "2"))
+
 
 #: Module-level credential singleton — bootstrapped once at import time.
 ENV = _Env()

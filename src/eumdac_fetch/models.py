@@ -9,6 +9,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from eumdac_fetch.env import ENV
+
 if TYPE_CHECKING:
     from eumdac_fetch.dataset import MemoryDataset, RemoteDataset
 
@@ -139,7 +141,7 @@ class JobConfig:
     post_process: PostProcessConfig = field(default_factory=PostProcessConfig)
     post_search_filter: PostSearchFilterConfig | None = None
     limit: int | None = None
-    queue_size: int = 2
+    queue_size: int = field(default_factory=lambda: ENV.queue_size)
 
 
 @dataclass

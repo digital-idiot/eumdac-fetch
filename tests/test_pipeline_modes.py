@@ -124,7 +124,7 @@ class TestSearchOnlyMode:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
-            mock_search_cls.return_value.iter_products.return_value = [mock_product]
+            mock_search_cls.return_value.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -171,7 +171,7 @@ class TestSearchOnlyMode:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
-            mock_search_cls.return_value.iter_products.return_value = [mock_product]
+            mock_search_cls.return_value.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -219,7 +219,7 @@ class TestRemoteMode:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
             mock.patch("eumdac_fetch.pipeline.build_remote_dataset", return_value=mock_dataset) as mock_build,
         ):
-            mock_search_cls.return_value.iter_products.return_value = [mock_product]
+            mock_search_cls.return_value.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -250,7 +250,7 @@ class TestRemoteMode:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
-            mock_search_cls.return_value.iter_products.return_value = [mock_product]
+            mock_search_cls.return_value.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -281,7 +281,7 @@ class TestRemoteMode:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
             mock.patch("eumdac_fetch.pipeline.build_remote_dataset", return_value=mock_dataset),
         ):
-            mock_search_cls.return_value.iter_products.return_value = [mock_product]
+            mock_search_cls.return_value.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -344,7 +344,7 @@ class TestRemoteModeResume:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
             mock.patch("eumdac_fetch.pipeline.build_remote_dataset", return_value=mock_dataset),
         ):
-            mock_search_cls.return_value.iter_products.return_value = [mock_p_pending, mock_p_processed]
+            mock_search_cls.return_value.iter_products = mock.AsyncMock(return_value=[mock_p_pending, mock_p_processed])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False

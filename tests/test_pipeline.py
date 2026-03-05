@@ -101,7 +101,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.add_session_log_handler") as mock_log,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = []
+            mock_search.iter_products = mock.AsyncMock(return_value=[])
             mock_log.return_value = mock.MagicMock()
 
             asyncio.run(pipeline.run())
@@ -118,7 +118,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.add_session_log_handler") as mock_log,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = []
+            mock_search.iter_products = mock.AsyncMock(return_value=[])
             mock_log.return_value = mock.MagicMock()
 
             asyncio.run(pipeline.run())
@@ -140,7 +140,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_dl = mock_dl_cls.return_value
             mock_dl.download_all = mock.AsyncMock()
@@ -164,7 +164,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_dl = mock_dl_cls.return_value
             mock_dl.download_all = mock.AsyncMock()
@@ -190,7 +190,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_dl = mock_dl_cls.return_value
             mock_dl.download_all = mock.AsyncMock()
@@ -224,7 +224,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_dl = mock_dl_cls.return_value
             mock_dl.download_all = mock.AsyncMock()
@@ -252,7 +252,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_dl = mock_dl_cls.return_value
             mock_dl.download_all = mock.AsyncMock()
@@ -266,6 +266,7 @@ class TestPipeline:
         pipeline._shutdown.set()
 
         with mock.patch("eumdac_fetch.pipeline.SearchService") as mock_search_cls:
+            mock_search_cls.return_value.iter_products = mock.AsyncMock()
             asyncio.run(pipeline.run())
             mock_search_cls.return_value.iter_products.assert_not_called()
 
@@ -285,7 +286,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -311,7 +312,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.DownloadService"),
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = []
+            mock_search.iter_products = mock.AsyncMock(return_value=[])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -334,7 +335,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = []
+            mock_search.iter_products = mock.AsyncMock(return_value=[])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -370,6 +371,7 @@ class TestPipeline:
         ):
             mock_search = mock_search_cls.return_value
             mock_search.get_product.return_value = mock_product
+            mock_search.iter_products = mock.AsyncMock(return_value=[])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = True
@@ -393,12 +395,14 @@ class TestPipeline:
         pipeline = Pipeline(token=mock_token, config=basic_config)
 
         with (
-            mock.patch("eumdac_fetch.pipeline.SearchService"),
+            mock.patch("eumdac_fetch.pipeline.SearchService") as mock_search_cls,
             mock.patch("eumdac_fetch.pipeline.Session", return_value=mock_session),
             mock.patch("eumdac_fetch.pipeline.add_session_log_handler") as mock_log,
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
+            mock_search = mock_search_cls.return_value
+            mock_search.iter_products = mock.AsyncMock(return_value=[])
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = True
@@ -423,7 +427,7 @@ class TestPipeline:
 
         job_count = [0]
 
-        def count_jobs(*args, **kwargs):
+        async def count_jobs(*args, **kwargs):
             job_count[0] += 1
             # Set shutdown after first job
             pipeline._shutdown.set()
@@ -436,7 +440,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.side_effect = count_jobs
+            mock_search.iter_products = mock.AsyncMock(side_effect=count_jobs)
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False
@@ -474,7 +478,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
             mock_dl = mock_dl_cls.return_value
             mock_dl.download_all = mock.AsyncMock()
@@ -513,7 +517,7 @@ class TestPipeline:
             mock.patch("eumdac_fetch.pipeline.StateDB") as mock_state_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product])
             mock_log.return_value = mock.MagicMock()
 
             # Set shutdown when download_all is called, before producer sends to queue

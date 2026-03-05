@@ -90,7 +90,8 @@ class TestSearchService:
             sort="start,time,1",
         )
 
-    def test_iter_products_under_10k(self, search_service, mock_datastore, mock_product):
+    @pytest.mark.asyncio
+    async def test_iter_products_under_10k(self, search_service, mock_datastore, mock_product):
         mock_results = mock.MagicMock()
         mock_results.total_results = 50
         mock_results.__iter__ = mock.MagicMock(return_value=iter([mock_product] * 50))
@@ -102,10 +103,11 @@ class TestSearchService:
             dtstart=datetime(2024, 1, 1, tzinfo=UTC),
             dtend=datetime(2024, 1, 2, tzinfo=UTC),
         )
-        products = search_service.iter_products("COL1", filters)
+        products = await search_service.iter_products("COL1", filters)
         assert len(products) == 50
 
-    def test_bisect_requires_date_range(self, search_service, mock_datastore):
+    @pytest.mark.asyncio
+    async def test_bisect_requires_date_range(self, search_service, mock_datastore):
         # First call to count returns >10k, triggering bisect
         mock_results = mock.MagicMock()
         mock_results.total_results = 15000
@@ -115,7 +117,7 @@ class TestSearchService:
 
         filters = SearchFilters()  # No dates
         with pytest.raises(ValueError, match="Date range"):
-            search_service.iter_products("COL1", filters)
+            await search_service.iter_products("COL1", filters)
 
     def test_get_collection_info_search_options_error(self, search_service, mock_datastore):
         """search_options raising an exception should not break get_collection_info."""
@@ -131,7 +133,8 @@ class TestSearchService:
         assert info.collection_id == "COL1"
         assert info.search_options == {}
 
-    def test_iter_products_over_10k_with_bisection(self, search_service, mock_datastore):
+    @pytest.mark.asyncio
+    async def test_iter_products_over_10k_with_bisection(self, search_service, mock_datastore):
         """iter_products triggers date bisection when >10k results."""
         mock_product = mock.MagicMock()
         mock_product.__str__ = mock.MagicMock(return_value="P1")
@@ -177,11 +180,12 @@ class TestSearchService:
             dtstart=datetime(2024, 1, 1, tzinfo=UTC),
             dtend=datetime(2024, 1, 31, tzinfo=UTC),
         )
-        products = search_service.iter_products("COL1", filters)
+        products = await search_service.iter_products("COL1", filters)
 
         assert len(products) > 0
 
-    def test_iter_products_over_10k_with_limit(self, search_service, mock_datastore):
+    @pytest.mark.asyncio
+    async def test_iter_products_over_10k_with_limit(self, search_service, mock_datastore):
         """iter_products with limit truncates bisected results."""
         mock_product = mock.MagicMock()
         mock_product.__str__ = mock.MagicMock(return_value="P1")
@@ -203,11 +207,12 @@ class TestSearchService:
             dtstart=datetime(2024, 1, 1, tzinfo=UTC),
             dtend=datetime(2024, 1, 31, tzinfo=UTC),
         )
-        products = search_service.iter_products("COL1", filters, limit=5)
+        products = await search_service.iter_products("COL1", filters, limit=5)
 
         assert len(products) == 5
 
-    def test_deep_recursive_bisection(self, search_service, mock_datastore):
+    @pytest.mark.asyncio
+    async def test_deep_recursive_bisection(self, search_service, mock_datastore):
         """When both halves of bisection are >10k, recursion goes deeper."""
         mock_product = mock.MagicMock()
         mock_product.__str__ = mock.MagicMock(return_value="P1")
@@ -234,7 +239,7 @@ class TestSearchService:
             dtstart=datetime(2024, 1, 1, tzinfo=UTC),
             dtend=datetime(2024, 3, 1, tzinfo=UTC),
         )
-        products = search_service.iter_products("COL1", filters)
+        products = await search_service.iter_products("COL1", filters)
 
         # 4 leaf searches x 3 products each = 12 products
         assert len(products) == 12

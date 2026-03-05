@@ -204,7 +204,7 @@ class TestPipelineAppliesFilter:
                 mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
             ):
                 mock_search = mock_search_cls.return_value
-                mock_search.iter_products.return_value = [mock_product, mock_product2]
+                mock_search.iter_products = mock.AsyncMock(return_value=[mock_product, mock_product2])
                 mock_log.return_value = mock.MagicMock()
                 mock_state = mock_state_cls.return_value
                 mock_state.has_cached_search.return_value = False
@@ -253,7 +253,8 @@ class TestPipelineAppliesFilter:
             mock.patch("eumdac_fetch.pipeline.DownloadService") as mock_dl_cls,
         ):
             mock_search = mock_search_cls.return_value
-            mock_search.iter_products.return_value = [mock_product, mock_product2]
+            mock_search.iter_products = mock.AsyncMock(return_value=[mock_product, mock_product2])
+
             mock_log.return_value = mock.MagicMock()
             mock_state = mock_state_cls.return_value
             mock_state.has_cached_search.return_value = False

@@ -206,8 +206,14 @@ class SearchService:
         """
         return self.datastore.get_product(collection_id, product_id)
 
-    def iter_products(self, collection_id: str, filters: SearchFilters, limit: int | None = None) -> list:
-        """Iterate matching products, handling >10k results via date bisection.
+    async def iter_products(
+        self,
+        collection_id: str,
+        filters: SearchFilters,
+        limit: int | None = None,
+        max_parallel_queries: int = 5,
+    ) -> list:
+        """Iterate matching products, handling >10k results via parallel date bisection.
 
         When total_results exceeds 10,000 (the eumdac API limit per query),
         the date range is recursively bisected into smaller windows.
@@ -216,52 +222,68 @@ class SearchService:
             collection_id: The collection identifier.
             filters: Search filter parameters.
             limit: Maximum number of products to return. None for all.
+            max_parallel_queries: Maximum number of concurrent search/count API calls.
 
         Returns:
             List of matching products.
         """
-        total = self.count(collection_id, filters)
+        import asyncio
+
+        semaphore = asyncio.Semaphore(max_parallel_queries)
+
+        async with semaphore:
+            total = await asyncio.to_thread(self.count, collection_id, filters)
 
         if total <= 10000:
-            result = self.search(collection_id, filters, limit=limit)
-            return result.products
+            async with semaphore:
+                result = await asyncio.to_thread(self.search, collection_id, filters, limit=limit)
+                return result.products
 
-        logger.info("Total results (%d) exceeds 10k, using date bisection", total)
-        products = self._bisect_search(collection_id, filters)
+        logger.info("Total results (%d) exceeds 10k, using parallel date bisection", total)
+        products = await self._bisect_search_async(collection_id, filters, semaphore)
+
         if limit is not None:
             return products[:limit]
         return products
 
-    def _bisect_search(self, collection_id: str, filters: SearchFilters) -> list:
-        """Recursively bisect date range to handle >10k results."""
+    async def _bisect_search_async(
+        self,
+        collection_id: str,
+        filters: SearchFilters,
+        semaphore: asyncio.Semaphore,
+    ) -> list:
+        """Recursively bisect date range to handle >10k results in parallel."""
+        import asyncio
+
         if filters.dtstart is None or filters.dtend is None:
             # noinspection SpellCheckingInspection
             raise ValueError("Date range (dtstart, dtend) is required for >10k result handling")
 
         midpoint = filters.dtstart + (filters.dtend - filters.dtstart) / 2
 
-        # First half
+        # Define the two halves
         # noinspection SpellCheckingInspection
         first_filters = SearchFilters(**{**filters.__dict__, "dtend": midpoint})
-        first_count = self.count(collection_id, first_filters)
-
-        # Second half
         # noinspection SpellCheckingInspection
         second_filters = SearchFilters(**{**filters.__dict__, "dtstart": midpoint})
-        second_count = self.count(collection_id, second_filters)
 
-        products = []
+        # Process both halves in parallel
+        async def _process_half(half_filters: SearchFilters) -> list:
+            async with semaphore:
+                count = await asyncio.to_thread(self.count, collection_id, half_filters)
 
-        if first_count <= 10000:
-            result = self.search(collection_id, first_filters)
-            products.extend(result.products)
-        else:
-            products.extend(self._bisect_search(collection_id, first_filters))
+            if count <= 10000:
+                if count == 0:
+                    return []
+                async with semaphore:
+                    result = await asyncio.to_thread(self.search, collection_id, half_filters)
+                    return result.products
+            else:
+                # Recurse if still > 10k
+                return await self._bisect_search_async(collection_id, half_filters, semaphore)
 
-        if second_count <= 10000:
-            result = self.search(collection_id, second_filters)
-            products.extend(result.products)
-        else:
-            products.extend(self._bisect_search(collection_id, second_filters))
+        # Launch both tasks
+        results = await asyncio.gather(_process_half(first_filters), _process_half(second_filters))
 
-        return products
+        # Flatten results
+        return results[0] + results[1]

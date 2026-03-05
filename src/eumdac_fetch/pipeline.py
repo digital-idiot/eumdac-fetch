@@ -83,7 +83,7 @@ class Pipeline:
                         logger.info("Reset %d stale downloading products to pending", reset_count)
 
                 # Search with caching
-                products = self.search_with_cache(
+                products = await self.search_with_cache(
                     search_service,
                     session,
                     state_db,
@@ -132,7 +132,7 @@ class Pipeline:
         logger.info("Pipeline finished")
 
     @staticmethod
-    def search_with_cache(
+    async def search_with_cache(
         search_service: SearchService,
         session: Session,
         state_db: StateDB,
@@ -166,7 +166,7 @@ class Pipeline:
 
         if not quiet:
             logger.info("Searching for products in %s", job.collection)
-        products = search_service.iter_products(job.collection, job.filters, limit=job.limit)
+        products = await search_service.iter_products(job.collection, job.filters, limit=job.limit)
         if not quiet:
             logger.info("Found %d products", len(products))
 

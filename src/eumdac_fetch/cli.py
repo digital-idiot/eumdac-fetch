@@ -109,6 +109,93 @@ def search(config_path: str, limit: int, count_only: bool, validity: int | None)
         sys.exit(1)
 
 
+async def _download(job, search_service, console):
+    from eumdac_fetch.downloader import DownloadService
+    from eumdac_fetch.logging_config import add_session_log_handler
+    from eumdac_fetch.pipeline import Pipeline
+    from eumdac_fetch.session import Session
+    from eumdac_fetch.state import StateDB
+
+    # Create session
+    session = Session(job)
+    session.initialize()
+
+    status = "new" if session.is_new else "resuming"
+    console.print(f"\n[bold cyan]Session: {session.session_id} ({status})[/]")
+    console.print(f"Session dir: {session.session_dir}")
+    if session.is_live:
+        console.print("[yellow]Live session — search results will be refreshed[/]")
+
+    console.print(f"\n[bold cyan]Job: {job.name}[/]")
+
+    # Set up session logging and state DB
+    log_handler = add_session_log_handler(session.log_path)
+    state_db = StateDB(session.state_db_path)
+
+    try:
+        # Reset stale DOWNLOADING products from previous killed runs
+        if not session.is_new:
+            reset_count = state_db.reset_stale_downloads(job.name)
+            if reset_count:
+                console.print(f"Reset {reset_count} stale downloading products to pending")
+
+        # Search with caching (using shared logic from Pipeline)
+        console.print("Searching for products...")
+        products = await Pipeline.search_with_cache(
+            search_service,
+            session,
+            state_db,
+            job,
+            quiet=True,
+        )
+
+        console.print(f"Found {len(products)} products")
+
+        if not products:
+            if not session.is_new and not session.is_live and state_db.has_cached_search():
+                console.print("[green]All products already downloaded.[/]")
+            return
+
+        # Download using session download dir
+        download_service = DownloadService(
+            state_db=state_db,
+            download_dir=session.download_dir,
+            parallel=job.download.parallel,
+            resume=job.download.resume,
+            verify_md5=job.download.verify_md5,
+            max_retries=job.download.max_retries,
+            retry_backoff=job.download.retry_backoff,
+            timeout=job.download.timeout,
+            entries=job.download.entries,
+        )
+
+        await download_service.download_all(products, job.name, job.collection)
+        console.print(f"[green]Download complete for job: {job.name}[/]")
+    finally:
+        state_db.close()
+        import logging
+
+        logging.getLogger("eumdac_fetch").removeHandler(log_handler)
+
+
+async def _run_downloads(config_path, validity, console):
+    from eumdac_fetch.auth import get_token
+    from eumdac_fetch.config import load_config
+    from eumdac_fetch.env import ENV
+    from eumdac_fetch.logging_config import setup_logging
+    from eumdac_fetch.search import SearchService
+
+    app_config = load_config(config_path)
+    setup_logging(app_config.logging)
+    if validity is not None:
+        ENV.validity = validity
+    token = get_token()
+    search_service = SearchService(token)
+
+    for job in app_config.jobs:
+        await _download(job, search_service, console)
+
+
 @cli.command()
 @click.option("-c", "--config", "config_path", required=True, type=click.Path(exists=True), help="Job config YAML")
 @click.option("--validity", type=int, default=None, help="Token validity in seconds (default: from ENV or 86400)")
@@ -116,86 +203,10 @@ def download(config_path: str, validity: int | None):
     """Download products defined in job config."""
     import asyncio
 
-    from eumdac_fetch.auth import get_token
-    from eumdac_fetch.config import load_config
     from eumdac_fetch.display import console
-    from eumdac_fetch.downloader import DownloadService
-    from eumdac_fetch.env import ENV
-    from eumdac_fetch.logging_config import add_session_log_handler, setup_logging
-    from eumdac_fetch.search import SearchService
-    from eumdac_fetch.session import Session
-    from eumdac_fetch.state import StateDB
 
     try:
-        app_config = load_config(config_path)
-        setup_logging(app_config.logging)
-        if validity is not None:
-            ENV.validity = validity
-        token = get_token()
-        search_service = SearchService(token)
-
-        for job in app_config.jobs:
-            # Create session
-            session = Session(job)
-            session.initialize()
-
-            status = "new" if session.is_new else "resuming"
-            console.print(f"\n[bold cyan]Session: {session.session_id} ({status})[/]")
-            console.print(f"Session dir: {session.session_dir}")
-            if session.is_live:
-                console.print("[yellow]Live session — search results will be refreshed[/]")
-
-            console.print(f"\n[bold cyan]Job: {job.name}[/]")
-
-            # Set up session logging and state DB
-            log_handler = add_session_log_handler(session.log_path)
-            state_db = StateDB(session.state_db_path)
-
-            try:
-                # Reset stale DOWNLOADING products from previous killed runs
-                if not session.is_new:
-                    reset_count = state_db.reset_stale_downloads(job.name)
-                    if reset_count:
-                        console.print(f"Reset {reset_count} stale downloading products to pending")
-
-                # Search with caching (using shared logic from Pipeline)
-                from eumdac_fetch.pipeline import Pipeline
-
-                console.print("Searching for products...")
-                products = Pipeline.search_with_cache(
-                    search_service,
-                    session,
-                    state_db,
-                    job,
-                    quiet=True,
-                )
-
-                console.print(f"Found {len(products)} products")
-
-                if not products:
-                    if not session.is_new and not session.is_live and state_db.has_cached_search():
-                        console.print("[green]All products already downloaded.[/]")
-                    continue
-
-                # Download using session download dir
-                download_service = DownloadService(
-                    state_db=state_db,
-                    download_dir=session.download_dir,
-                    parallel=job.download.parallel,
-                    resume=job.download.resume,
-                    verify_md5=job.download.verify_md5,
-                    max_retries=job.download.max_retries,
-                    retry_backoff=job.download.retry_backoff,
-                    timeout=job.download.timeout,
-                )
-
-                asyncio.run(download_service.download_all(products, job.name, job.collection))
-                console.print(f"[green]Download complete for job: {job.name}[/]")
-            finally:
-                state_db.close()
-                import logging
-
-                logging.getLogger("eumdac_fetch").removeHandler(log_handler)
+        asyncio.run(_run_downloads(config_path, validity, console))
 
     except KeyboardInterrupt:
         console.print("\n[yellow]Download interrupted.[/yellow]")

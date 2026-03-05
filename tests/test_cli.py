@@ -140,7 +140,7 @@ class TestDownloadCommand:
     ):
         mock_service = mock.MagicMock()
         mock_search_cls.return_value = mock_service
-        mock_service.iter_products.return_value = [mock.MagicMock()]
+        mock_service.iter_products = mock.AsyncMock(return_value=[mock.MagicMock()])
 
         mock_session = mock.MagicMock()
         mock_session.is_new = True
@@ -252,7 +252,7 @@ class TestRunCommand:
         """Live session prints live session message."""
         mock_service = mock.MagicMock()
         mock_search_cls.return_value = mock_service
-        mock_service.iter_products.return_value = [mock.MagicMock()]
+        mock_service.iter_products = mock.AsyncMock(return_value=[mock.MagicMock()])
 
         mock_session = mock.MagicMock()
         mock_session.is_new = True
@@ -307,7 +307,7 @@ class TestRunCommand:
 
         mock_product = mock.MagicMock()
         mock_product.__str__ = mock.MagicMock(return_value="P1")
-        mock_service.iter_products.return_value = [mock_product]
+        mock_service.iter_products = mock.AsyncMock(return_value=[mock_product])
 
         mock_dl = mock.MagicMock()
         mock_dl_cls.return_value = mock_dl
@@ -371,7 +371,7 @@ class TestRunCommand:
         """Resumed session resets stale downloads."""
         mock_service = mock.MagicMock()
         mock_search_cls.return_value = mock_service
-        mock_service.iter_products.return_value = []
+        mock_service.iter_products = mock.AsyncMock(return_value=[])
 
         mock_session = mock.MagicMock()
         mock_session.is_new = False
@@ -407,7 +407,7 @@ class TestRunCommand:
         """When search returns no products, download is skipped."""
         mock_service = mock.MagicMock()
         mock_search_cls.return_value = mock_service
-        mock_service.iter_products.return_value = []
+        mock_service.iter_products = mock.AsyncMock(return_value=[])
 
         mock_session = mock.MagicMock()
         mock_session.is_new = True
